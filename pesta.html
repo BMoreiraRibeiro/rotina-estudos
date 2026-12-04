@@ -33,11 +33,11 @@
         }
         
         .header {
-            background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+            background: linear-gradient(135deg, #c2410c 0%, #9a3412 100%);
             padding: 30px;
             border-radius: 15px;
             margin-bottom: 30px;
-            box-shadow: 0 5px 15px rgba(245, 158, 11, 0.4);
+            box-shadow: 0 5px 15px rgba(194, 65, 12, 0.4);
         }
         
         .header h1 {
@@ -853,23 +853,48 @@
                     </div>
                     
                     <div class="form-group">
-                        <label for="logSubject">Assunto (Opcional)</label>
-                        <select id="logSubject">
-                            <option value="">Sem assunto específico</option>
-                            <option value="Hardware">🔧 Hardware</option>
-                            <option value="Software">💻 Software</option>
-                            <option value="Computer Vision">🤖 Computer Vision</option>
-                            <option value="Testes">🧪 Testes</option>
-                            <option value="Documentação">📄 Documentação</option>
-                            <option value="Reuniões">👥 Reuniões</option>
-                            <option value="Problemas">⚠️ Problemas</option>
-                            <option value="Conquistas">🎉 Conquistas</option>
+                        <label for="logSubsystem">Subsistema</label>
+                        <select id="logSubsystem">
+                            <option value="Geral">Geral</option>
+                            <option value="Mecânico">🔧 Mecânico e estrutural</option>
+                            <option value="Visão e controlo">🤖 Visão computacional e controlo</option>
+                            <option value="Alimentação">🔋 Alimentação e autonomia</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="logType">Tipo de entrada</label>
+                        <select id="logType">
+                            <option value="Montagem">🛠️ Montagem / implementação</option>
+                            <option value="Decisão">🧭 Decisão</option>
+                            <option value="Teste">🧪 Teste</option>
+                            <option value="Problema">⚠️ Problema</option>
+                            <option value="Reunião">👥 Reunião</option>
                         </select>
                     </div>
                     
                     <div class="form-group">
                         <label for="logText">Descrição *</label>
                         <textarea id="logText" required placeholder="Descreve o que fizeste, problemas encontrados, soluções implementadas, próximos passos..."></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label for="logDecision">Decisão e justificação (opcional)</label>
+                        <textarea id="logDecision" rows="2" placeholder="O que ficou decidido e porquê (alternativas descartadas)..."></textarea>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="logResult">Resultado e medições (opcional)</label>
+                        <textarea id="logResult" rows="2" placeholder="Ex: Tensão em carga 12,8 V; deteção a 15 fps; erro de seguimento 3 px"></textarea>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="logSources">Fontes citadas (opcional, Ctrl para escolher várias)</label>
+                        <select id="logSources" multiple size="4"></select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="logImages">Imagens (opcional, uma por linha: caminho | legenda)</label>
+                        <textarea id="logImages" rows="2" placeholder="imagens/torre-montagem.jpg | Montagem da base rotativa"></textarea>
                     </div>
                     
                     <button type="submit" class="btn btn-success">💾 Guardar Entrada</button>
@@ -889,15 +914,11 @@
                 <div class="search-bar">
                     <input type="text" id="searchLogs" placeholder="🔍 Pesquisar logs..." onkeyup="filterLogs()">
                     <select id="filterSubject" onchange="filterLogs()">
-                        <option value="">Todos os assuntos</option>
-                        <option value="Hardware">🔧 Hardware</option>
-                        <option value="Software">💻 Software</option>
-                        <option value="Computer Vision">🤖 Computer Vision</option>
-                        <option value="Testes">🧪 Testes</option>
-                        <option value="Documentação">📄 Documentação</option>
-                        <option value="Reuniões">👥 Reuniões</option>
-                        <option value="Problemas">⚠️ Problemas</option>
-                        <option value="Conquistas">🎉 Conquistas</option>
+                        <option value="">Todos os subsistemas</option>
+                        <option value="Geral">Geral</option>
+                        <option value="Mecânico">🔧 Mecânico</option>
+                        <option value="Visão e controlo">🤖 Visão e controlo</option>
+                        <option value="Alimentação">🔋 Alimentação</option>
                     </select>
                 </div>
                 
@@ -2004,8 +2025,13 @@
                 id: Date.now(),
                 title: document.getElementById('logTitle').value,
                 date: document.getElementById('logDate').value,
-                subject: document.getElementById('logSubject').value,
-                text: document.getElementById('logText').value
+                subsystem: document.getElementById('logSubsystem').value,
+                type: document.getElementById('logType').value,
+                text: document.getElementById('logText').value,
+                decision: document.getElementById('logDecision').value.trim(),
+                result: document.getElementById('logResult').value.trim(),
+                sources: Array.from(document.getElementById('logSources').selectedOptions).map(o => o.value),
+                images: document.getElementById('logImages').value.split('\n').map(l => l.trim()).filter(Boolean)
             };
             
             logs.unshift(log);
@@ -2019,75 +2045,51 @@
             alert('✅ Entrada adicionada ao log!');
         }
         
-        function renderLogs() {
+        function logEntryHtml(log) {
+            const label = [log.subsystem, log.type].filter(Boolean).join(' · ') || log.subject || '';
+            const block = (titulo, v) => v ? `<div class="log-text"><strong>${titulo}:</strong> ${escapeHtml(v)}</div>` : '';
+            return `
+                <div class="log-entry" data-log-id="${log.id}">
+                    <div class="log-actions">
+                        <input type="checkbox" onchange="toggleLogSelection(${log.id})" 
+                            style="width: 18px; height: 18px; cursor: pointer; accent-color: #8b5cf6;">
+                        <button class="log-action-btn" onclick="deleteLog(${log.id})">🗑️</button>
+                    </div>
+                    <div class="log-header">
+                        <div class="log-title">${escapeHtml(log.title)}</div>
+                        <div class="log-date">${formatDate(log.date)}</div>
+                    </div>
+                    ${label ? `<div class="log-subject">${escapeHtml(label)}</div>` : ''}
+                    <div class="log-text">${escapeHtml(log.text)}</div>
+                    ${block('Decisão', log.decision)}${block('Resultado e medições', log.result)}
+                </div>`;
+        }
+
+        function renderLogs() { filterLogs(); }
+
+        function filterLogs() {
+            const searchTerm = document.getElementById('searchLogs').value.toLowerCase();
+            const subsystemFilter = document.getElementById('filterSubject').value;
+            const filtered = logs.filter(log =>
+                (log.title.toLowerCase().includes(searchTerm) || log.text.toLowerCase().includes(searchTerm)) &&
+                (!subsystemFilter || log.subsystem === subsystemFilter));
             const container = document.getElementById('logsContainer');
-            
             if (logs.length === 0) {
                 container.innerHTML = `
                     <div class="empty-state">
                         <div class="empty-state-icon">📝</div>
                         <p>Ainda não há entradas no log</p>
                         <p style="font-size: 0.9em; margin-top: 10px;">Adiciona a tua primeira entrada acima!</p>
-                    </div>
-                `;
-                return;
-            }
-            
-            container.innerHTML = logs.map(log => `
-                <div class="log-entry" data-log-id="${log.id}">
-                    <div class="log-actions">
-                        <input type="checkbox" onchange="toggleLogSelection(${log.id})" 
-                            style="width: 18px; height: 18px; cursor: pointer; accent-color: #8b5cf6;">
-                        <button class="log-action-btn" onclick="deleteLog(${log.id})">🗑️</button>
-                    </div>
-                    <div class="log-header">
-                        <div class="log-title">${log.title}</div>
-                        <div class="log-date">${formatDate(log.date)}</div>
-                    </div>
-                    ${log.subject ? `<div class="log-subject">${log.subject}</div>` : ''}
-                    <div class="log-text">${log.text}</div>
-                </div>
-            `).join('');
-        }
-        
-        function filterLogs() {
-            const searchTerm = document.getElementById('searchLogs').value.toLowerCase();
-            const subjectFilter = document.getElementById('filterSubject').value;
-            
-            const filtered = logs.filter(log => {
-                const matchesSearch = log.title.toLowerCase().includes(searchTerm) || 
-                                     log.text.toLowerCase().includes(searchTerm);
-                const matchesSubject = !subjectFilter || log.subject === subjectFilter;
-                return matchesSearch && matchesSubject;
-            });
-            
-            const container = document.getElementById('logsContainer');
-            
-            if (filtered.length === 0) {
+                    </div>`;
+            } else if (filtered.length === 0) {
                 container.innerHTML = `
                     <div class="empty-state">
                         <div class="empty-state-icon">🔍</div>
                         <p>Nenhum log encontrado</p>
-                    </div>
-                `;
-                return;
+                    </div>`;
+            } else {
+                container.innerHTML = filtered.map(logEntryHtml).join('');
             }
-            
-            container.innerHTML = filtered.map(log => `
-                <div class="log-entry" data-log-id="${log.id}">
-                    <div class="log-actions">
-                        <input type="checkbox" onchange="toggleLogSelection(${log.id})" 
-                            style="width: 18px; height: 18px; cursor: pointer; accent-color: #8b5cf6;">
-                        <button class="log-action-btn" onclick="deleteLog(${log.id})">🗑️</button>
-                    </div>
-                    <div class="log-header">
-                        <div class="log-title">${log.title}</div>
-                        <div class="log-date">${formatDate(log.date)}</div>
-                    </div>
-                    ${log.subject ? `<div class="log-subject">${log.subject}</div>` : ''}
-                    <div class="log-text">${log.text}</div>
-                </div>
-            `).join('');
         }
         
         function toggleLogSelection(logId) {
@@ -2141,30 +2143,39 @@
             renderLogs();
         }
         
+        // Secções do relatório; entradas sem tipo (antigas) vão para "Outras entradas".
+        const REPORT_SECTIONS = [
+            ['Decisão', 'Decisões de projeto'],
+            ['Montagem', 'Montagem e implementação'],
+            ['Teste', 'Testes e resultados'],
+            ['Problema', 'Problemas e soluções'],
+            ['Reunião', 'Reuniões'],
+            ['', 'Outras entradas']
+        ];
+
         function generateLogsMarkdown(logList) {
+            const sorted = [...logList].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+            const known = REPORT_SECTIONS.map(x => x[0]);
             let content = `# Log de Desenvolvimento - Projeto PESTA
-## Torre Automática de Airsoft com Computer Vision
+## Torre Autónoma de Airsoft com Seguimento Visual
 
 **Data de exportação:** ${formatDate(new Date().toISOString().split('T')[0])}
 **Total de entradas:** ${logList.length}
 
----
-
 `;
-            
-            logList.forEach((log, index) => {
-                content += `## ${index + 1}. ${log.title}
-
-**Data:** ${formatDate(log.date)}
-${log.subject ? `**Assunto:** ${log.subject}\n` : ''}
-
-${log.text}
-
----
-
-`;
-            });
-            
+            for (const [type, title] of REPORT_SECTIONS) {
+                const entries = sorted.filter(l => type ? l.type === type : !known.includes(l.type) || !l.type);
+                if (!entries.length) continue;
+                content += `---\n\n## ${title}\n\n`;
+                entries.forEach(log => {
+                    const meta = [log.subsystem, log.subject].filter(Boolean).join(' · ');
+                    content += `### ${formatDate(log.date)} - ${log.title}\n\n`;
+                    if (meta) content += `*${meta}*\n\n`;
+                    content += `${log.text}\n\n`;
+                    if (log.decision) content += `**Decisão e justificação:** ${log.decision}\n\n`;
+                    if (log.result) content += `**Resultado e medições:** ${log.result}\n\n`;
+                });
+            }
             return content;
         }
         
