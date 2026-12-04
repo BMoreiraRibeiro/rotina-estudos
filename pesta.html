@@ -136,6 +136,15 @@
             align-items: center;
         }
         
+        .task-category h3 .cat-title { display: flex; align-items: center; gap: 8px; flex: 1; cursor: pointer; }
+        .drag-handle { cursor: grab; color: #64748b; touch-action: none; user-select: none; padding: 0 4px; }
+        .drag-handle:hover { color: #a78bfa; }
+        .drag-ghost { opacity: 0.4; background: #312e81 !important; }
+        .task-children:empty { min-height: 4px; }
+        body.arrastando .task-children:empty { min-height: 30px; margin: 2px 0 4px 34px; outline: 1px dashed #475569; border-radius: 6px; display: flex; align-items: center; }
+        body.arrastando .task-children:empty::before { content: '↳ largar aqui para tornar subtarefa'; color: #64748b; font-size: 0.8em; padding-left: 10px; pointer-events: none; }
+        .task-list { min-height: 8px; }
+
         .task-category h3 .progress {
             font-size: 0.8em;
             color: #94a3b8;
@@ -1273,6 +1282,7 @@
     </div>
     
     <!-- Firebase Configuration (external file) -->
+    <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
     <script src="firebase-config.js"></script>
     
     <script>
@@ -1322,6 +1332,8 @@
         // Initialize
         let tasks = {};
         let categoriesOrder = [];
+        let collapsedCats = {}; // assuntos colapsados; guardado no meta e no localStorage
+        try { collapsedCats = JSON.parse(localStorage.getItem('pestaCollapsedCats') || '{}'); } catch (e) {}
         let logs = [];
         let selectedLogs = new Set();
         let isLoading = true;
@@ -1343,6 +1355,7 @@
                     if (metaDoc.exists) {
                         const md = metaDoc.data() || {};
                         categoriesOrder = md.order || Object.keys(tasks || {});
+                        if (md.collapsedCats) collapsedCats = md.collapsedCats;
                         if (md.banner) {
                             const bannerEl = document.getElementById('deadlineText');
                             if (bannerEl) bannerEl.textContent = md.banner;
@@ -1396,9 +1409,10 @@
         async function saveMeta() {
             // persist locally
             localStorage.setItem('pestaCategoriesOrder', JSON.stringify(categoriesOrder));
+            localStorage.setItem('pestaCollapsedCats', JSON.stringify(collapsedCats));
             if (firebaseEnabled) {
                 try {
-                    await db.collection('pesta').doc('meta').set({ order: categoriesOrder }, { merge: true });
+                    await db.collection('pesta').doc('meta').set({ order: categoriesOrder, collapsedCats }, { merge: true });
                 } catch (e) {
                     console.warn('Erro ao guardar meta no Firebase', e);
                 }
@@ -1563,30 +1577,24 @@
                 // Count completed including all children
                 const { total, completed } = countTasksRecursive(taskList);
                 
+                categoryDiv.dataset.cat = category;
+                const colapsada = !!collapsedCats[category];
                 const categoryHeader = document.createElement('h3');
                 categoryHeader.innerHTML = `
-                    ${escapeHtml(category)}
+                    <span class="cat-title" title="Clica para colapsar ou expandir">
+                        <span class="drag-handle cat-handle" title="Arrastar assunto" onclick="event.stopPropagation()">⠿</span>
+                        <span class="task-toggle ${colapsada ? 'collapsed' : ''}">▼</span>
+                        ${escapeHtml(category)}
+                    </span>
                     <span class="progress">${completed}/${total}</span>
                 `;
+                categoryHeader.querySelector('.cat-title').onclick = () => toggleCategory(category);
                 
                 const deleteBtn = document.createElement('button');
                 deleteBtn.className = 'btn-small danger';
                 deleteBtn.title = 'Apagar assunto';
                 deleteBtn.innerHTML = '🗑️';
                 deleteBtn.onclick = () => deleteCategory(category);
-                // move up / down buttons
-                const moveUpBtn = document.createElement('button');
-                moveUpBtn.className = 'btn-small';
-                moveUpBtn.title = 'Mover para cima';
-                moveUpBtn.innerHTML = '⬆️';
-                moveUpBtn.onclick = () => { moveCategoryUp(category); };
-
-                const moveDownBtn = document.createElement('button');
-                moveDownBtn.className = 'btn-small';
-                moveDownBtn.title = 'Mover para baixo';
-                moveDownBtn.innerHTML = '⬇️';
-                moveDownBtn.onclick = () => { moveCategoryDown(category); };
-
                 const renameBtn = document.createElement('button');
                 renameBtn.className = 'btn-small';
                 renameBtn.title = 'Renomear assunto';
@@ -1594,14 +1602,15 @@
                 renameBtn.onclick = () => renameCategory(category);
 
                 categoryHeader.appendChild(renameBtn);
-                categoryHeader.appendChild(moveUpBtn);
-                categoryHeader.appendChild(moveDownBtn);
                 categoryHeader.appendChild(deleteBtn);
                 
                 categoryDiv.appendChild(categoryHeader);
                 
                 const taskListUl = document.createElement('div');
-                taskListUl.style.display = 'flex';
+                taskListUl.className = 'task-list';
+                taskListUl.dataset.cat = category;
+                taskListUl.dataset.parent = '';
+                taskListUl.style.display = colapsada ? 'none' : 'flex';
                 taskListUl.style.flexDirection = 'column';
                 taskListUl.style.gap = '2px';
                 
@@ -1613,13 +1622,73 @@
             }
             
             updateTaskProgress();
+            iniciarArrastar();
         }
-        
+
+        // ===== Colapsar assuntos, mover e arrastar =====
+        function toggleCategory(category) {
+            collapsedCats[category] = !collapsedCats[category];
+            saveMeta();
+            renderTasks();
+        }
+
+        function arrayDaLista(el) {
+            const pai = el.dataset.parent;
+            if (pai === '') return tasks[el.dataset.cat];
+            const f = findItemById(Number(pai));
+            return f ? f.item.children : null;
+        }
+
+        function contemId(item, id) { // true se id for o próprio item ou um descendente
+            return item.id === id || (item.children || []).some(c => contemId(c, id));
+        }
+
+        function aoSoltarTarefa(evt) {
+            document.body.classList.remove('arrastando');
+            const origem = arrayDaLista(evt.from), destino = arrayDaLista(evt.to);
+            if (!origem || !destino) { renderTasks(); return; }
+            const [item] = origem.splice(evt.oldDraggableIndex, 1);
+            if (evt.to.dataset.parent !== '' && contemId(item, Number(evt.to.dataset.parent))) {
+                origem.splice(evt.oldDraggableIndex, 0, item); // não se pode largar dentro de si própria
+                renderTasks();
+                return;
+            }
+            destino.splice(evt.newDraggableIndex, 0, item);
+            saveTasks();
+            renderTasks();
+        }
+
+        function iniciarArrastar() {
+            if (typeof Sortable === 'undefined') return; // sem a biblioteca ficam as setas
+            const container = document.getElementById('tasksContainer');
+            Sortable.create(container, {
+                group: 'assuntos', handle: '.cat-handle', draggable: '.task-category', animation: 150, ghostClass: 'drag-ghost',
+                onEnd: () => {
+                    categoriesOrder = Array.from(container.children).map(e => e.dataset.cat).filter(Boolean);
+                    saveMeta();
+                    renderTasks();
+                }
+            });
+            container.querySelectorAll('.task-list, .task-children').forEach(el => Sortable.create(el, {
+                group: 'tarefas', handle: '.task-handle', draggable: '.task-node', animation: 150, ghostClass: 'drag-ghost',
+                fallbackOnBody: true, swapThreshold: 0.65,
+                onStart: () => document.body.classList.add('arrastando'),
+                onEnd: aoSoltarTarefa
+            }));
+        }
+
         // Recursive function to render a task and its children
         function renderTask(task, parentElement, level, category) {
+            const node = document.createElement('div'); // linha + filhos; é o que se arrasta
+            node.className = 'task-node';
             const taskDiv = document.createElement('div');
             taskDiv.className = `task-item task-level-${level}`;
             taskDiv.dataset.taskId = task.id;
+
+            const handle = document.createElement('span');
+            handle.className = 'drag-handle task-handle';
+            handle.title = 'Arrastar';
+            handle.textContent = '⠿';
             
             // Toggle button (▼)
             const toggle = document.createElement('button');
@@ -1665,19 +1734,25 @@
             addChildBtn.onclick = () => addSubtask(task.id);
             
             // Assemble
+            taskDiv.appendChild(handle);
             taskDiv.appendChild(toggle);
             taskDiv.appendChild(checkbox);
             taskDiv.appendChild(content);
             taskDiv.appendChild(editBtn);
             taskDiv.appendChild(deleteBtn);
             taskDiv.appendChild(addChildBtn);
-            
-            parentElement.appendChild(taskDiv);
-            
-            // RECURSION: Render children if not collapsed
-            if (task.children && task.children.length > 0 && !task.collapsed) {
-                task.children.forEach(child => renderTask(child, parentElement, level + 1, category));
-            }
+            node.appendChild(taskDiv);
+
+            // contentor dos filhos (também serve de destino ao arrastar para criar subtarefas)
+            const filhos = document.createElement('div');
+            filhos.className = 'task-children';
+            filhos.dataset.cat = category;
+            filhos.dataset.parent = task.id;
+            if (task.collapsed) filhos.style.display = 'none';
+            else (task.children || []).forEach(child => renderTask(child, filhos, level + 1, category));
+            node.appendChild(filhos);
+
+            parentElement.appendChild(node);
         }
         
         // Count total and completed tasks recursively
@@ -1775,6 +1850,7 @@
             // reconstrói o objeto para manter a posição
             tasks = Object.fromEntries(Object.entries(tasks).map(([k, v]) => [k === category ? name : k, v]));
             categoriesOrder = categoriesOrder.map(c => c === category ? name : c);
+            if (collapsedCats[category]) { collapsedCats[name] = true; delete collapsedCats[category]; }
             saveMeta();
             saveTasks();
             renderTasks();
@@ -1784,6 +1860,7 @@
             if (!confirm(`Apagar o assunto "${category}" e todas as suas tarefas?`)) return;
             if (tasks.hasOwnProperty(category)) {
                 delete tasks[category];
+                delete collapsedCats[category];
                 // remove from ordering
                 const idx = categoriesOrder.indexOf(category);
                 if (idx !== -1) categoriesOrder.splice(idx, 1);
@@ -1793,32 +1870,6 @@
             }
         }
 
-        function moveCategoryUp(category) {
-            const idx = categoriesOrder.indexOf(category);
-            if (idx > 0) {
-                const tmp = categoriesOrder[idx - 1];
-                categoriesOrder[idx - 1] = categoriesOrder[idx];
-                categoriesOrder[idx] = tmp;
-                saveMeta();
-                renderTasks();
-                updateStats();
-            }
-        }
-
-        function moveCategoryDown(category) {
-            const idx = categoriesOrder.indexOf(category);
-            if (idx !== -1 && idx < categoriesOrder.length - 1) {
-                const tmp = categoriesOrder[idx + 1];
-                categoriesOrder[idx + 1] = categoriesOrder[idx];
-                categoriesOrder[idx] = tmp;
-                saveMeta();
-                renderTasks();
-                updateStats();
-            }
-        }
-
-
-        
         // Add a child task
         function addSubtask(parentId) {
             const name = prompt('Nome da subtarefa:');
@@ -1919,6 +1970,8 @@
             for (const category in tasks) {
                 expand(tasks[category]);
             }
+            collapsedCats = {};
+            saveMeta();
             saveTasks();
             renderTasks();
         }
@@ -1935,7 +1988,9 @@
             
             for (const category in tasks) {
                 collapse(tasks[category]);
+                collapsedCats[category] = true;
             }
+            saveMeta();
             saveTasks();
             renderTasks();
         }
