@@ -518,14 +518,120 @@
         .search-bar {
             display: flex;
             gap: 10px;
-            margin-bottom: 20px;
+            margin-bottom: 8px;
             flex-wrap: wrap;
+            background: #111a2b;
+            border: 1px solid #1e293b;
+            border-radius: 12px;
+            padding: 12px;
         }
-        
-        .search-bar input {
+
+        .search-field {
+            position: relative;
             flex: 1;
-            min-width: 250px;
+            min-width: 240px;
         }
+
+        .search-field .search-icon {
+            position: absolute;
+            left: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            pointer-events: none;
+            opacity: 0.7;
+        }
+
+        .search-bar input,
+        .search-bar select {
+            background: #1e293b;
+            color: #e2e8f0;
+            border: 1px solid #334155;
+            border-radius: 8px;
+            padding: 11px 14px;
+            font-family: inherit;
+            font-size: 0.95em;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+
+        .search-bar input {
+            width: 100%;
+            padding-left: 38px;
+            padding-right: 36px;
+        }
+
+        .search-bar input::placeholder {
+            color: #64748b;
+        }
+
+        .search-bar select {
+            flex: 1 1 150px;
+            cursor: pointer;
+            appearance: none;
+            padding-right: 34px;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%2394a3b8' stroke-width='2'/%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-position: right 12px center;
+        }
+
+        .search-bar input:focus,
+        .search-bar select:focus {
+            outline: none;
+            border-color: #8b5cf6;
+            box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.2);
+        }
+
+        .search-clear {
+            position: absolute;
+            right: 8px;
+            top: 50%;
+            transform: translateY(-50%);
+            background: #334155;
+            color: #cbd5e1;
+            border: none;
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            cursor: pointer;
+            font-size: 0.75em;
+            line-height: 1;
+        }
+
+        .search-clear:hover { background: #475569; }
+
+        .search-count {
+            color: #94a3b8;
+            font-size: 0.85em;
+            margin: 0 4px 16px;
+            min-height: 1.2em;
+        }
+
+        mark.hl {
+            background: rgba(139, 92, 246, 0.35);
+            color: #ede9fe;
+            border-radius: 3px;
+            padding: 0 2px;
+        }
+
+        .log-entry { transition: transform 0.15s, box-shadow 0.15s; }
+        .log-entry:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3); }
+        .log-entry.s-mecanico { border-left-color: #f59e0b; }
+        .log-entry.s-visao { border-left-color: #8b5cf6; }
+        .log-entry.s-alimentacao { border-left-color: #10b981; }
+        .log-header { padding-right: 90px; } /* espaço para a caixa de seleção e o botão apagar */
+
+        .log-tag {
+            display: inline-block;
+            padding: 3px 10px;
+            border-radius: 999px;
+            font-size: 0.8em;
+            margin: 0 6px 10px 0;
+            background: #334155;
+            color: #cbd5e1;
+        }
+        .log-tag.sub { color: #fbbf24; }
+        .log-tag.tipo { color: #93c5fd; }
+
+        .empty-state .btn { margin-top: 15px; }
         
         .stats-grid {
             display: grid;
@@ -959,15 +1065,28 @@
                 </div>
                 
                 <div class="search-bar">
-                    <input type="text" id="searchLogs" placeholder="🔍 Pesquisar logs..." onkeyup="filterLogs()">
-                    <select id="filterSubject" onchange="filterLogs()">
+                    <div class="search-field">
+                        <span class="search-icon">🔍</span>
+                        <input type="text" id="searchLogs" placeholder="Pesquisar por título ou texto..." aria-label="Pesquisar logs" oninput="filterLogs()">
+                        <button type="button" class="search-clear" id="searchClear" hidden onclick="document.getElementById('searchLogs').value=''; filterLogs();" title="Limpar pesquisa" aria-label="Limpar pesquisa">✕</button>
+                    </div>
+                    <select id="filterSubject" onchange="filterLogs()" aria-label="Filtrar por subsistema">
                         <option value="">Todos os subsistemas</option>
                         <option value="Geral">Geral</option>
                         <option value="Mecânico">🔧 Mecânico</option>
                         <option value="Visão e controlo">🤖 Visão e controlo</option>
                         <option value="Alimentação">🔋 Alimentação</option>
                     </select>
+                    <select id="filterType" onchange="filterLogs()" aria-label="Filtrar por tipo">
+                        <option value="">Todos os tipos</option>
+                        <option value="Montagem">🛠️ Montagem</option>
+                        <option value="Decisão">🧭 Decisão</option>
+                        <option value="Teste">🧪 Teste</option>
+                        <option value="Problema">⚠️ Problema</option>
+                        <option value="Reunião">👥 Reunião</option>
+                    </select>
                 </div>
+                <div class="search-count" id="searchCount" aria-live="polite"></div>
                 
                 <div id="logsContainer"></div>
             </div>
@@ -2119,35 +2238,61 @@
             alert('✅ Entrada adicionada ao log!');
         }
         
-        function logEntryHtml(log) {
-            const label = [log.subsystem, log.type].filter(Boolean).join(' · ') || log.subject || '';
-            const block = (titulo, v) => v ? `<div class="log-text"><strong>${titulo}:</strong> ${escapeHtml(v)}</div>` : '';
+        const CLASSE_SUBSISTEMA = { 'Mecânico': 's-mecanico', 'Visão e controlo': 's-visao', 'Alimentação': 's-alimentacao' };
+
+        // Escapa e destaca o termo pesquisado
+        function destacar(texto, termo) {
+            const seguro = escapeHtml(texto);
+            if (!termo) return seguro;
+            const t = escapeHtml(termo).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            return seguro.replace(new RegExp(t, 'gi'), m => `<mark class="hl">${m}</mark>`);
+        }
+
+        function logEntryHtml(log, termo) {
+            const chip = (cls, v) => v ? `<span class="log-tag ${cls}">${escapeHtml(v)}</span>` : '';
+            const tags = chip('sub', log.subsystem) + chip('tipo', log.type) + (log.subsystem || log.type ? '' : chip('sub', log.subject));
+            const block = (titulo, v) => v ? `<div class="log-text"><strong>${titulo}:</strong> ${destacar(v, termo)}</div>` : '';
             return `
-                <div class="log-entry" data-log-id="${log.id}">
+                <div class="log-entry ${CLASSE_SUBSISTEMA[log.subsystem] || ''}" data-log-id="${log.id}">
                     <div class="log-actions">
-                        <input type="checkbox" onchange="toggleLogSelection(${log.id})" 
+                        <input type="checkbox" onchange="toggleLogSelection(${log.id})" aria-label="Selecionar entrada"
                             style="width: 18px; height: 18px; cursor: pointer; accent-color: #8b5cf6;">
-                        <button class="log-action-btn" onclick="deleteLog(${log.id})">🗑️</button>
+                        <button class="log-action-btn" onclick="deleteLog(${log.id})" aria-label="Apagar entrada">🗑️</button>
                     </div>
                     <div class="log-header">
-                        <div class="log-title">${escapeHtml(log.title)}</div>
+                        <div class="log-title">${destacar(log.title, termo)}</div>
                         <div class="log-date">${formatDate(log.date)}</div>
                     </div>
-                    ${label ? `<div class="log-subject">${escapeHtml(label)}</div>` : ''}
-                    <div class="log-text">${escapeHtml(log.text)}</div>
+                    ${tags}
+                    <div class="log-text">${destacar(log.text, termo)}</div>
                     ${block('Decisão', log.decision)}${block('Resultado e medições', log.result)}
                 </div>`;
         }
 
         function renderLogs() { filterLogs(); }
 
+        function limparFiltrosLogs() {
+            document.getElementById('searchLogs').value = '';
+            document.getElementById('filterSubject').value = '';
+            document.getElementById('filterType').value = '';
+            filterLogs();
+        }
+
         function filterLogs() {
-            const searchTerm = document.getElementById('searchLogs').value.toLowerCase();
-            const subsystemFilter = document.getElementById('filterSubject').value;
+            const termo = document.getElementById('searchLogs').value.trim();
+            const subsistema = document.getElementById('filterSubject').value;
+            const tipo = document.getElementById('filterType').value;
+            const t = termo.toLowerCase();
             const filtered = logs.filter(log =>
-                (log.title.toLowerCase().includes(searchTerm) || log.text.toLowerCase().includes(searchTerm)) &&
-                (!subsystemFilter || log.subsystem === subsystemFilter));
+                (!t || log.title.toLowerCase().includes(t) || log.text.toLowerCase().includes(t) ||
+                    (log.decision || '').toLowerCase().includes(t) || (log.result || '').toLowerCase().includes(t)) &&
+                (!subsistema || log.subsystem === subsistema) &&
+                (!tipo || log.type === tipo));
             const container = document.getElementById('logsContainer');
+            document.getElementById('searchClear').hidden = !termo;
+            document.getElementById('searchCount').textContent = logs.length
+                ? (filtered.length === logs.length ? `${logs.length} entrada${logs.length !== 1 ? 's' : ''}` : `${filtered.length} de ${logs.length} entradas`)
+                : '';
             if (logs.length === 0) {
                 container.innerHTML = `
                     <div class="empty-state">
@@ -2159,10 +2304,11 @@
                 container.innerHTML = `
                     <div class="empty-state">
                         <div class="empty-state-icon">🔍</div>
-                        <p>Nenhum log encontrado</p>
+                        <p>Nenhuma entrada corresponde à pesquisa${termo ? ` "${escapeHtml(termo)}"` : ''}</p>
+                        <button class="btn btn-secondary" onclick="limparFiltrosLogs()">Limpar pesquisa e filtros</button>
                     </div>`;
             } else {
-                container.innerHTML = filtered.map(logEntryHtml).join('');
+                container.innerHTML = filtered.map(l => logEntryHtml(l, termo)).join('');
             }
         }
         
