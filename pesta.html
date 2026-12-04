@@ -1409,6 +1409,13 @@
                 moveDownBtn.innerHTML = '⬇️';
                 moveDownBtn.onclick = () => { moveCategoryDown(category); };
 
+                const renameBtn = document.createElement('button');
+                renameBtn.className = 'btn-small';
+                renameBtn.title = 'Renomear assunto';
+                renameBtn.innerHTML = '✏️';
+                renameBtn.onclick = () => renameCategory(category);
+
+                categoryHeader.appendChild(renameBtn);
                 categoryHeader.appendChild(moveUpBtn);
                 categoryHeader.appendChild(moveDownBtn);
                 categoryHeader.appendChild(deleteBtn);
@@ -1578,6 +1585,18 @@
             tasks[trimmed] = [];
             // add to ordering
             categoriesOrder.push(trimmed);
+            saveMeta();
+            saveTasks();
+            renderTasks();
+        }
+
+        function renameCategory(category) {
+            const name = (prompt('Novo nome do assunto:', category) || '').trim();
+            if (!name || name === category) return;
+            if (tasks.hasOwnProperty(name)) { alert('Assunto já existe'); return; }
+            // reconstrói o objeto para manter a posição
+            tasks = Object.fromEntries(Object.entries(tasks).map(([k, v]) => [k === category ? name : k, v]));
+            categoriesOrder = categoriesOrder.map(c => c === category ? name : c);
             saveMeta();
             saveTasks();
             renderTasks();
@@ -1832,6 +1851,8 @@
                 localStorage.setItem('pestaResources', JSON.stringify(resources));
             }
 
+            resources.forEach((r, i) => { if (!r.id) r.id = 'r' + Date.now() + i; });
+            localStorage.setItem('pestaResources', JSON.stringify(resources));
             window.pestaResources = resources;
             renderResources();
         }
@@ -1840,7 +1861,8 @@
             const resources = window.pestaResources || [];
             const bibList = document.getElementById('bibList');
             if (!bibList) return;
-            bibList.innerHTML = resources.map((r, i) => `<li>${formatIEEE(r, i+1)} <button onclick="deleteResource(${i})" style="margin-left:8px;background:transparent;color:#ff6b6b;border:none;cursor:pointer;">🗑️</button></li>`).join('');
+            fillLogSources();
+            bibList.innerHTML = resources.map((r, i) => `<li>${escapeHtml(formatIEEE(r))} <button onclick="deleteResource(${i})" style="margin-left:8px;background:transparent;color:#ff6b6b;border:none;cursor:pointer;">🗑️</button></li>`).join('');
             // Also update a simple resources list (if you want to show raw links)
             // (left as future improvement)
         }
@@ -1856,7 +1878,7 @@
             if (!title) { alert('Título é obrigatório'); return; }
 
             const resources = window.pestaResources || [];
-            resources.unshift({ authors, title, venue, year, url });
+            resources.unshift({ id: 'r' + Date.now(), authors, title, venue, year, url, accessed: new Date().toISOString().slice(0, 10) });
             window.pestaResources = resources;
             localStorage.setItem('pestaResources', JSON.stringify(resources));
             renderResources();
@@ -1873,16 +1895,21 @@
             renderResources();
         }
 
-        function formatIEEE(r, num) {
-            // Basic IEEE-like formatting. Falls back to available fields.
-            const authors = r.authors ? r.authors + ', ' : '';
-            const title = r.title ? `"${r.title}," ` : '';
-            const venue = r.venue ? r.venue + ', ' : '';
-            const year = r.year ? r.year : '';
-            const url = r.url ? ` [Online]. Available: ${r.url}.` : '';
-            const accessed = ` Accessed: ${new Date().toLocaleDateString('pt-PT')}.`;
-            const core = `${authors}${title}${venue}${year}.${url}${accessed}`;
-            return core;
+        // IEEE: Autores, "Título," Revista/Site, Ano. [Online]. Available: URL (accessed dd/mm/aaaa).
+        function formatIEEE(r) {
+            const rest = [r.venue, r.year].filter(Boolean).join(', ');
+            let t = (r.authors ? r.authors + ', ' : '') + `"${r.title}${rest ? ',' : '.'}"` + (rest ? ` ${rest}.` : '');
+            if (r.url) t += ` [Online]. Available: ${r.url} (accessed ${new Date(r.accessed || Date.now()).toLocaleDateString('pt-PT')}).`;
+            return t;
+        }
+
+        // Lista de fontes no formulário do log, mantendo as já escolhidas
+        function fillLogSources() {
+            const sel = document.getElementById('logSources');
+            if (!sel) return;
+            const chosen = new Set(Array.from(sel.selectedOptions).map(o => o.value));
+            sel.innerHTML = (window.pestaResources || []).map(r =>
+                `<option value="${escapeHtml(r.id)}"${chosen.has(r.id) ? ' selected' : ''}>${escapeHtml(r.title)}</option>`).join('');
         }
 
         function exportIEEE() {
@@ -2163,6 +2190,10 @@
 **Total de entradas:** ${logList.length}
 
 `;
+            const resources = window.pestaResources || [];
+            const cited = []; // ids pela ordem da primeira citação
+            const cite = id => { if (!cited.includes(id)) cited.push(id); return `[${cited.indexOf(id) + 1}]`; };
+            let fig = 0;
             for (const [type, title] of REPORT_SECTIONS) {
                 const entries = sorted.filter(l => type ? l.type === type : !known.includes(l.type) || !l.type);
                 if (!entries.length) continue;
@@ -2174,7 +2205,17 @@
                     content += `${log.text}\n\n`;
                     if (log.decision) content += `**Decisão e justificação:** ${log.decision}\n\n`;
                     if (log.result) content += `**Resultado e medições:** ${log.result}\n\n`;
+                    (log.images || []).forEach(l => {
+                        const [path, caption = ''] = l.split('|').map(x => x.trim());
+                        content += `![Figura ${++fig} - ${caption}](${path})\n\n*Figura ${fig} - ${caption}*\n\n`;
+                    });
+                    const refs = (log.sources || []).filter(id => resources.some(r => r.id === id)).map(cite);
+                    if (refs.length) content += `**Fontes:** ${refs.join(', ')}\n\n`;
                 });
+            }
+            if (cited.length) {
+                content += `---\n\n## Referências\n\n` + cited.map((id, i) =>
+                    `[${i + 1}] ${formatIEEE(resources.find(r => r.id === id))}`).join('\n\n') + '\n';
             }
             return content;
         }
