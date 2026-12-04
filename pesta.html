@@ -2381,7 +2381,7 @@ ${log.text}
                     </div>
                 </div>
                 <div class="file-actions">
-                    <button class="btn-small" onclick="downloadFile('${file.url}', '${escapeHtml(file.name)}')" title="Descarregar">
+                    <button class="btn-small" onclick="descarregarDeUrl('${file.url}', '${escapeHtml(file.name)}')" title="Descarregar">
                         ⬇️
                     </button>
                     <button class="btn-small" onclick="viewFile('${file.url}')" title="Ver/Abrir">
@@ -2419,7 +2419,7 @@ ${log.text}
             return Math.round(bytes / Math.pow(k, i) * 100) / 100 + ' ' + sizes[i];
         }
         
-        function downloadFile(url, filename) {
+        function descarregarDeUrl(url, filename) {
             const a = document.createElement('a');
             a.href = url;
             a.download = filename;
